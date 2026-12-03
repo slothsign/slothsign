@@ -43,11 +43,16 @@ interface TrezorSignatureResult {
   signature: string;
 }
 
+/**
+ * Connect v10 reports failures as `{ success: false, error: { message, code } }`
+ * with no payload.
+ */
 function unwrap<T>(result: unknown, what: string): T {
-  const res = result as { success?: boolean; payload?: { error?: unknown } };
-  if (res && res.success) return res.payload as T;
-  const message =
-    res && res.payload && res.payload.error ? String(res.payload.error) : "unknown error";
+  const res = result as
+    | { success?: boolean; payload?: unknown; error?: { message?: string; code?: string } }
+    | undefined;
+  if (res?.success) return res.payload as T;
+  const message = res?.error?.message || res?.error?.code || "unknown error";
   throw new Error(`Trezor ${what} failed: ${message}`);
 }
 
@@ -141,7 +146,8 @@ export async function signSolanaWithTrezor(
 
 /**
  * Sign an EVM request with the connected Trezor. Returns a 0x-prefixed 65-byte
- * signature hex. Transactions carry an EIP-155 `v`, which the background's
+ * signature hex. Legacy transactions carry an EIP-155 `v` (typed ones a bare
+ * y-parity), which the background's
  * `finalizeSignature` cannot parse, so `v` is normalized to a y-parity byte
  * (chain id is re-applied when the transaction is serialized).
  */
@@ -189,7 +195,9 @@ export async function signEvmWithTrezor(
       );
       const v = BigInt(res.v);
       let yParity: number;
-      if (v === 27n) yParity = 0;
+      // Typed (EIP-1559) transactions return the y-parity itself.
+      if (v === 0n || v === 1n) yParity = Number(v);
+      else if (v === 27n) yParity = 0;
       else if (v === 28n) yParity = 1;
       else if (v >= 35n) yParity = Number((v - 35n) % 2n);
       else throw new Error(`Unexpected Trezor v value: ${res.v}`);
