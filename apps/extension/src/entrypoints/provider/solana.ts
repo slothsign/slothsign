@@ -103,7 +103,7 @@ function registerSolanaWallet(): void {
         },
         [SolanaSignTransaction]: {
           version: "1.0.0",
-          supportedTransactionVersions: ["legacy"],
+          supportedTransactionVersions: ["legacy", 0, 1],
           signTransaction: async (...inputs) => {
             const input = inputs[0]!;
             const publicKey = input.account?.address ?? solanaWallet?.accounts[0]?.address;
@@ -130,7 +130,7 @@ function registerSolanaWallet(): void {
           ? {
               [SolanaSignAndSendTransaction]: {
                 version: "1.0.0" as const,
-                supportedTransactionVersions: ["legacy"] as const,
+                supportedTransactionVersions: ["legacy", 0, 1] as const,
                 signAndSendTransaction: async (...inputs) => {
                   const input = inputs[0]!;
                   const publicKey = input.account?.address ?? solanaWallet?.accounts[0]?.address;

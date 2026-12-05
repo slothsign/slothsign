@@ -130,7 +130,7 @@ export async function signTransaction(
 }
 
 /**
- * Sign a versioned (0x80-prefixed) serialized Solana transaction.
+ * Sign a versioned (v0 or v1) serialized Solana transaction.
  * Returns the serialized signed transaction.
  */
 export function signVersionedTransaction(
@@ -206,20 +206,32 @@ export function signMessageFromPayload(
   return signMessage(keypair, base64ToBytes(message));
 }
 
-/** Read a compact-u16 from the start of a buffer. Returns the value and byte length. */
+/** Read a compact-u16 (little-endian, 7 bits per byte) at `offset`. */
 function readCompactU16(bytes: Uint8Array, offset: number): { value: number; length: number } {
-  const b0 = bytes[offset];
-  if (b0 === undefined) return { value: 0, length: 0 };
-  if (b0 < 128) return { value: b0, length: 1 };
-  const b1 = bytes[offset + 1];
-  if (b1 === undefined) return { value: b0, length: 1 };
-  if (b1 < 128) return { value: ((b0 & 0x7f) << 8) | b1, length: 2 };
-  const b2 = bytes[offset + 2];
-  if (b2 === undefined) return { value: ((b0 & 0x7f) << 8) | b1, length: 2 };
-  return { value: ((b0 & 0x7f) << 16) | ((b1 & 0x7f) << 8) | b2, length: 3 };
+  let value = 0;
+  for (let i = 0; i < 3; i++) {
+    const byte = bytes[offset + i];
+    if (byte === undefined) return { value, length: i };
+    value |= (byte & 0x7f) << (7 * i);
+    if ((byte & 0x80) === 0) return { value, length: i + 1 };
+  }
+  return { value, length: 3 };
 }
 
+/**
+ * First byte of a version 1 transaction. Unlike legacy and version 0
+ * transactions, which start with their signatures, a version 1 transaction
+ * starts with its message (whose prefix byte is 0x80 | version) and appends the
+ * signatures after it.
+ */
+const V1_TRANSACTION_PREFIX = 0x81;
+
+/**
+ * Whether `serialized` is a versioned (v0 or v1) transaction rather than a
+ * legacy one, i.e. whether it must be parsed with `VersionedTransaction`.
+ */
 export function isVersionedTransaction(serialized: Uint8Array): boolean {
+  if (serialized[0] === V1_TRANSACTION_PREFIX) return true;
   const { value: numSigs, length: sigLen } = readCompactU16(serialized, 0);
   const messageOffset = sigLen + numSigs * 64;
   const versionByte = serialized[messageOffset];

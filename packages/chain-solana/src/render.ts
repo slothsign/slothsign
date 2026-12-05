@@ -27,6 +27,8 @@ export interface SolanaTransactionIntent {
   signers: string[];
   feePayer?: string;
   recentBlockhash?: string;
+  /** Total priority fee a version 1 transaction pays, e.g. "0.0001 SOL". */
+  priorityFee?: string;
   instructions: SolanaInstructionRender[];
   unknownCount: number;
 }
@@ -46,6 +48,10 @@ interface Decoder {
   }): SolanaInstructionIntent | null;
 }
 
+function formatSol(lamports: bigint): string {
+  return `${Number(lamports) / LAMPORTS_PER_SOL} SOL`;
+}
+
 const systemDecoders: Partial<Record<number, Decoder>> = {
   2: (ix) => {
     const [from, to] = ix.accounts.map((a) => a.publicKey);
@@ -54,7 +60,7 @@ const systemDecoders: Partial<Record<number, Decoder>> = {
       program: "System",
       action: "Transfer",
       accounts: [from!, to!],
-      data: `${Number(lamports) / LAMPORTS_PER_SOL} SOL`,
+      data: formatSol(lamports),
     };
   },
   0: () => ({ program: "System", action: "CreateAccount" }),
@@ -134,6 +140,8 @@ export function renderSolanaRequest(request: SignerRequest): SolanaRenderResult 
     if (isVersionedTransaction(serialized)) {
       const tx = VersionedTransaction.deserialize(serialized);
       const message = TransactionMessage.decompile(tx.message);
+      const priorityFeeLamports =
+        tx.message.version === 1 ? tx.message.transactionConfig?.priorityFeeLamports : undefined;
       const instructions = renderInstructions(
         message.instructions.map((ix) => ({
           programId: ix.programId.toBase58(),
@@ -148,6 +156,8 @@ export function renderSolanaRequest(request: SignerRequest): SolanaRenderResult 
           signers: tx.signatures.filter((sig) => sig.length > 0).length > 0 ? ["<provided>"] : [],
           feePayer: message.payerKey?.toBase58(),
           recentBlockhash: message.recentBlockhash,
+          priorityFee:
+            priorityFeeLamports === undefined ? undefined : formatSol(priorityFeeLamports),
           instructions,
           unknownCount: instructions.filter((i) => !i.known).length,
         },

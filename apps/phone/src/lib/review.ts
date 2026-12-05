@@ -126,12 +126,13 @@ function instructionRow(instruction: SolanaInstructionRender, index: number): Re
 }
 
 function solanaTransactionReview(request: SignerRequest, intent: SolanaTransactionIntent): Review {
-  const { feePayer, instructions, unknownCount } = intent;
+  const { feePayer, priorityFee, instructions, unknownCount } = intent;
   return {
     title: "Sign transaction",
     rows: [
       ...baseRows(request),
       ...(feePayer ? [{ label: "Fee payer", value: feePayer, mono: true }] : []),
+      ...(priorityFee ? [{ label: "Priority fee", value: priorityFee }] : []),
       ...instructions.map(instructionRow),
     ],
     warning:

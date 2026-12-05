@@ -58,6 +58,22 @@ function versionedTx(): VersionedTransaction {
   return new VersionedTransaction(message);
 }
 
+function v1Tx(): VersionedTransaction {
+  const kp = keypairFromMnemonic(MNEMONIC);
+  const message = new TransactionMessage({
+    recentBlockhash: randomKey().toBase58() as string as Blockhash,
+    payerKey: kp.publicKey,
+    instructions: [
+      SystemProgram.transfer({
+        fromPubkey: kp.publicKey,
+        toPubkey: randomKey(),
+        lamports: 100,
+      }),
+    ],
+  }).compileToV1Message({ computeUnitLimit: 1000, priorityFeeLamports: 5000n });
+  return new VersionedTransaction(message);
+}
+
 describe("keypairFromMnemonic", () => {
   test("derives the expected public key (SLIP-0010)", () => {
     expect<string>(keypairFromMnemonic(MNEMONIC).publicKey.toBase58()).toBe(ADDRESS);
@@ -146,6 +162,36 @@ describe("signTransaction (versioned)", () => {
     const signed = await signTransaction(kp, tx.serialize());
     const parsed = VersionedTransaction.deserialize(signed);
     expect(parsed.signatures[0]?.length).toBe(64);
+  });
+});
+
+describe("version 1 transactions", () => {
+  test("signs with a valid signature over the message", async () => {
+    const kp = keypairFromMnemonic(MNEMONIC);
+    const tx = v1Tx();
+    const signed = await signTransaction(kp, tx.serialize());
+    const parsed = VersionedTransaction.deserialize(signed);
+    expect(parsed.version).toBe(1);
+    expect(parsed.signatures.length).toBe(1);
+    expect(
+      ed25519.verify(parsed.signatures[0]!, parsed.message.serialize(), kp.publicKey.toBytes()),
+    ).toBe(true);
+  });
+
+  test("detached signature matches the signed transaction and extractSignature", async () => {
+    const kp = keypairFromMnemonic(MNEMONIC);
+    const tx = v1Tx().serialize();
+    const sig = signTransactionDetached(kp, tx);
+    const signed = await signTransaction(kp, tx);
+    expect(extractSignature(signed)).toEqual(sig);
+  });
+
+  test("injecting a detached signature yields the same signed transaction", async () => {
+    const kp = keypairFromMnemonic(MNEMONIC);
+    const tx = v1Tx().serialize();
+    const sig = signTransactionDetached(kp, tx);
+    const injected = await signTransactionWithDetachedSignature(tx, sig, kp.publicKey.toBase58());
+    expect(injected).toEqual(await signTransaction(kp, tx));
   });
 });
 

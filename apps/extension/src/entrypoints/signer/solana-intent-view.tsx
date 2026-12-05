@@ -22,10 +22,11 @@ export function SolanaIntentView({ request }: { request: SignPendingRequest }) {
       </div>
     );
   }
-  const { instructions, unknownCount } = rendered.intent;
+  const { instructions, unknownCount, priorityFee } = rendered.intent;
   return (
     <div className="space-y-2 text-sm">
       {header}
+      {priorityFee ? <DataTable items={[{ label: "Priority fee", value: priorityFee }]} /> : null}
       {instructions.map((ix, i) => (
         <div key={i} className="space-y-0.5">
           <div className="flex items-center justify-between gap-2">

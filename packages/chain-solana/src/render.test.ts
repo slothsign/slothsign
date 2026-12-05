@@ -75,6 +75,29 @@ describe("renderSolanaRequest", () => {
     });
   });
 
+  test("renders a version 1 transaction with its priority fee", () => {
+    const kp = keypairFromMnemonic(MNEMONIC);
+    const message = new TransactionMessage({
+      recentBlockhash: randomKey().toBase58() as string as Blockhash,
+      payerKey: kp.publicKey,
+      instructions: [
+        SystemProgram.transfer({
+          fromPubkey: kp.publicKey,
+          toPubkey: randomKey(),
+          lamports: 100,
+        }),
+      ],
+    }).compileToV1Message({ computeUnitLimit: 1000, priorityFeeLamports: 100_000n });
+    const result = renderSolanaRequest(request(new VersionedTransaction(message).serialize()));
+    expect(result.known).toBe(true);
+    expect(result.intent?.feePayer).toBe(kp.publicKey.toBase58());
+    expect(result.intent?.priorityFee).toBe("0.0001 SOL");
+    expect(result.intent?.instructions[0]).toMatchObject({
+      known: true,
+      intent: { program: "System", action: "Transfer" },
+    });
+  });
+
   test("marks non-transaction types unknown", () => {
     const req = request(new Uint8Array(0));
     const result = renderSolanaRequest({ ...req, type: "message", payload: "{}" });
