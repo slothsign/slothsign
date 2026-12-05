@@ -1,6 +1,6 @@
 import browser from "webextension-polyfill";
 import { decodeResult } from "@slothsign/core";
-import { payloadToTx } from "@slothsign/chain-evm";
+import { payloadToTx, recoverEvmTransactionSigner } from "@slothsign/chain-evm";
 import {
   base64ToBytes,
   broadcastTransaction,
@@ -38,6 +38,7 @@ import {
   validateWallet,
 } from "../../lib/wallet.ts";
 import { refreshEvmGas } from "../../webext/evm-gas.ts";
+import { fetchAllowanceToken, setEvmAllowance } from "../../webext/evm-allowance.ts";
 import {
   isOriginConnected,
   markOriginConnected,
@@ -104,6 +105,39 @@ async function getActivePageOrigin(): Promise<string | undefined> {
 }
 
 /**
+ * Reject an EVM transaction signature that was not made by the request's
+ * address over the transaction as it stands now — for instance a signature
+ * produced before the allowance was edited.
+ */
+async function assertEvmTransactionSignature(
+  request: SignPendingRequest,
+  result: unknown,
+): Promise<void> {
+  if (
+    request.chain !== "ethereum" ||
+    request.method !== "eth_sendTransaction" ||
+    request.signerRequest?.type !== "transaction"
+  ) {
+    return;
+  }
+  if (typeof result !== "string" || !result.startsWith("0x")) {
+    throw new Error("SlothSign: invalid transaction signature");
+  }
+  const { chainId, payload } = request.signerRequest;
+  let signer: string;
+  try {
+    signer = await recoverEvmTransactionSigner(payloadToTx(payload), chainId, result as Hex);
+  } catch {
+    throw new Error("SlothSign: invalid transaction signature");
+  }
+  if (signer.toLowerCase() !== request.address.toLowerCase()) {
+    throw new Error(
+      "This signature does not match the current transaction. Sign the request shown here again.",
+    );
+  }
+}
+
+/**
  * Resolve a submitted signature into the value the dApp should receive.
  * For EVM transactions the raw signature is reassembled into a signed raw
  * transaction and broadcast on-chain, returning the real tx hash. For Solana
@@ -153,9 +187,7 @@ async function finalizeSignature(request: SignPendingRequest, result: unknown): 
   ) {
     return result;
   }
-  if (typeof result !== "string" || !result.startsWith("0x")) {
-    throw new Error("SlothSign: invalid transaction signature");
-  }
+  await assertEvmTransactionSignature(request, result);
   const { chainId, payload } = request.signerRequest;
   const chain = getEvmChain(chainId);
   if (!chain) {
@@ -460,12 +492,26 @@ browser.runtime.onMessage.addListener(
           gas,
         });
         if (gas?.fetching) void refreshEvmGas(request.id);
+        if (isEvmTx) void fetchAllowanceToken(request.id).catch(() => undefined);
         await markOriginConnected(msg.chain, extractOrigin(sender.url));
         return awaitResolution(request.id);
       }
 
       case "refresh-gas": {
         return refreshEvmGas(msg.id);
+      }
+
+      case "set-allowance": {
+        // A device prompt is open for the current transaction; editing now
+        // would desync what the device signs from what is broadcast.
+        if (trezorSigning.has(msg.id)) {
+          return { ok: false, error: "Finish or cancel signing on the Trezor first" };
+        }
+        try {
+          return await setEvmAllowance(msg.id, BigInt(msg.amount));
+        } catch (error) {
+          return { ok: false, error: readableError(error) };
+        }
       }
 
       case "submit-signature": {
@@ -476,6 +522,13 @@ browser.runtime.onMessage.addListener(
           const decoded = decodeResult(payload);
           if (decoded.chain !== request.chain) {
             throw new Error(`Signature chain mismatch: expected ${request.chain}`);
+          }
+          // A stale signature (e.g. made before an edit) leaves the request
+          // pending so the user can sign the current version.
+          try {
+            await assertEvmTransactionSignature(request, decoded.result);
+          } catch (error) {
+            return { ok: false, error: readableError(error) };
           }
           const result = await finalizeSignature(request, decoded.result);
           resolveRequest(id, result);

@@ -25,6 +25,13 @@ export interface EvmGasState {
   error?: string;
 }
 
+/** ERC-20 metadata of the token an allowance request is for, read over RPC. */
+export interface EvmTokenInfo {
+  fetching?: boolean;
+  decimals?: number;
+  symbol?: string;
+}
+
 export interface SignPendingRequest extends PendingRequestBase {
   kind: "sign";
   address: string;
@@ -36,6 +43,8 @@ export interface SignPendingRequest extends PendingRequestBase {
   transport?: string;
   /** EVM gas-limit state (eth_sendTransaction only) */
   gas?: EvmGasState;
+  /** Token metadata for an ERC-20 allowance transaction */
+  token?: EvmTokenInfo;
 }
 
 export interface ConnectPendingRequest extends PendingRequestBase {
@@ -59,4 +68,5 @@ export interface RequestPatch {
   signerRequest?: SignerRequest;
   transport?: string;
   gas?: EvmGasState;
+  token?: EvmTokenInfo;
 }

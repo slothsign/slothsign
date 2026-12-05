@@ -42,6 +42,10 @@ export function refreshGas(id: string): Promise<{ ok: boolean; error?: string }>
   return send({ type: "refresh-gas", id });
 }
 
+export function setAllowance(id: string, amount: bigint): Promise<{ ok: boolean; error?: string }> {
+  return send({ type: "set-allowance", id, amount: amount.toString() });
+}
+
 export function trezorSign(id: string): Promise<{ ok: boolean; error?: string }> {
   return send({ type: "trezor-sign", id });
 }

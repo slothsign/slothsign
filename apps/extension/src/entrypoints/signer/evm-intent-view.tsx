@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type TableItem } from "@/components/row";
 import { DecodeError } from "./decode-error";
+import { AllowanceEditor } from "./allowance-editor";
 
 function gasValue(gas: EvmGasInfo): ReactNode {
   if (gas.value) return <span className="font-mono">{formatGasLimit(gas.value)}</span>;
@@ -77,11 +78,45 @@ export function EvmIntentView({ request }: { request: SignPendingRequest }) {
     };
     const gasPrice = formatGasPrice(intent);
     const fee = formatGasFee(intent, nativeCurrency);
+    const allowance = intent.allowance;
+    const token = request.token;
+    // Describe only what the calldata shows: the selector does not prove the
+    // contract is a token or that the call does what its name says.
+    const allowanceRows: TableItem[] = allowance
+      ? [
+          {
+            label: "Call",
+            value: `${allowance.method}(spender, amount)`,
+            mono: true,
+          },
+          ...(token?.decimals !== undefined
+            ? [
+                {
+                  label: "Token",
+                  value: (
+                    <span>
+                      {token.symbol || "Unnamed"}{" "}
+                      <span className="text-xs text-muted-foreground">
+                        (as reported by the contract)
+                      </span>
+                    </span>
+                  ),
+                },
+              ]
+            : []),
+          { label: "Spender", value: allowance.spender, mono: true },
+          {
+            label: allowance.method === "approve" ? "Amount" : "Increase by",
+            value: <AllowanceEditor request={request} amount={BigInt(allowance.amount)} />,
+          },
+        ]
+      : [];
     return (
       <DataTable
         items={[
           ...base,
           { label: "To", value: intent.to ?? "—", mono: true },
+          ...allowanceRows,
           { label: "Value", value: intent.value ?? "0" },
           ...(intent.nonce
             ? [{ label: "Nonce", value: String(hexToBigInt(intent.nonce as Hex)) }]

@@ -94,6 +94,12 @@ export const RuntimeMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("solana-rpc-request") }),
   z.object({ type: z.literal("submit-signature"), id: z.string(), payload: z.string() }),
   z.object({ type: z.literal("refresh-gas"), id: z.string() }),
+  z.object({
+    type: z.literal("set-allowance"),
+    id: z.string(),
+    /** New amount in token base units, as a decimal integer string. */
+    amount: z.string().regex(/^\d+$/),
+  }),
   z.object({ type: z.literal("trezor-sign"), id: z.string() }),
   z.object({ type: z.literal("trezor-get-xpub"), path: z.string() }),
   z.object({

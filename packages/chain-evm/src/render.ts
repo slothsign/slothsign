@@ -1,5 +1,6 @@
 import type { SignerRequest } from "@slothsign/core";
 import { hexToString, type Hex } from "viem";
+import { decodeAllowanceCall, type AllowanceMethod } from "./allowance.ts";
 import { payloadToMessage, payloadToTx, payloadToTypedData } from "./payload.ts";
 
 export interface EvmIntent {
@@ -12,6 +13,13 @@ export interface EvmIntent {
   gasPrice?: string;
   maxFeePerGas?: string;
   maxPriorityFeePerGas?: string;
+  /** A recognized ERC-20 allowance grant carried by the transaction data. */
+  allowance?: {
+    method: AllowanceMethod;
+    spender: string;
+    /** Amount in base units, as a decimal string. */
+    amount: string;
+  };
   message?: string;
   typedData?: {
     domainName?: string;
@@ -38,6 +46,7 @@ export function renderEvmRequest(request: SignerRequest): EvmRenderResult {
     switch (request.type) {
       case "transaction": {
         const tx = payloadToTx(request.payload);
+        const allowance = decodeAllowanceCall(tx.data);
         return {
           known: true,
           intent: {
@@ -50,6 +59,15 @@ export function renderEvmRequest(request: SignerRequest): EvmRenderResult {
             gasPrice: tx.gasPrice,
             maxFeePerGas: tx.maxFeePerGas,
             maxPriorityFeePerGas: tx.maxPriorityFeePerGas,
+            ...(allowance
+              ? {
+                  allowance: {
+                    method: allowance.method,
+                    spender: allowance.spender,
+                    amount: allowance.amount.toString(),
+                  },
+                }
+              : {}),
           },
         };
       }
