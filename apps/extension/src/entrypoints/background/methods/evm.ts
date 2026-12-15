@@ -1,8 +1,10 @@
 import {
   evmRequestToSignerRequest,
+  parseEvmTransaction,
   payloadToTx,
   recoverEvmTransactionSigner,
   serializeSignedEvmTransaction,
+  type EvmTransactionPayload,
 } from "@slothsign/chain-evm";
 import { createPublicClient, createWalletClient, http, toHex, type Hex } from "viem";
 import { evmGasStateFor } from "../../../lib/evm-gas.ts";
@@ -16,8 +18,8 @@ import { registerMethod } from "./registry.ts";
 
 registerMethod("ethereum", "eth_sendTransaction", {
   async prepare(params, chainId) {
-    const prepared = await prepareEvmTxParams(params, chainId);
-    return { params: prepared, gas: evmGasStateFor(prepared) };
+    const tx = await fillNonceAndFees(parseEvmTransaction(params[0]), chainId);
+    return { params: [tx], gas: evmGasStateFor(tx) };
   },
   toSignerRequest: (params, chainId) =>
     evmRequestToSignerRequest("eth_sendTransaction", params, chainId),
@@ -89,42 +91,31 @@ async function sendEvmTransaction(request: SignPendingRequest, signature: string
 }
 
 /**
- * Fill missing nonce and gas fees on an eth_sendTransaction request before it
- * is shown to the signer, so the signature is produced with the correct nonce.
+ * Fill in a missing nonce and gas fees before the transaction is shown to the
+ * signer, so the signature is produced with the correct nonce.
  */
-async function prepareEvmTxParams(params: unknown[], chainId: string): Promise<unknown[]> {
-  const tx = params[0];
-  if (typeof tx !== "object" || tx === null) return params;
-  const record = tx as Record<string, unknown>;
-  if (typeof record.from !== "string" || (record.nonce && record.gasPrice)) {
-    return params;
-  }
+async function fillNonceAndFees(
+  tx: EvmTransactionPayload,
+  chainId: string,
+): Promise<EvmTransactionPayload> {
   const chain = getEvmChain(chainId);
-  const rpcUrls = await readRpcUrls();
-  const url = chain ? getEvmRpcUrl(chain, rpcUrls) : undefined;
-  if (!url) return params;
+  const url = chain && getEvmRpcUrl(chain, await readRpcUrls());
+  if (!url) return tx;
   const client = createPublicClient({ chain, transport: http(url) });
-  const next = { ...record };
+  const next = { ...tx };
   try {
     if (!next.nonce) {
-      const nonce = await client.getTransactionCount({
-        address: record.from as `0x${string}`,
-        blockTag: "pending",
-      });
-      next.nonce = toHex(nonce);
+      const address = tx.from as Hex;
+      next.nonce = toHex(await client.getTransactionCount({ address, blockTag: "pending" }));
     }
     if (!next.gasPrice && !next.maxFeePerGas) {
       const fees = await client.estimateFeesPerGas();
-      if (fees.maxFeePerGas !== undefined) {
-        next.maxFeePerGas = toHex(fees.maxFeePerGas);
-        next.maxPriorityFeePerGas = toHex(fees.maxPriorityFeePerGas);
-      } else if (fees.gasPrice !== undefined) {
-        next.gasPrice = toHex(fees.gasPrice);
-      }
+      next.maxFeePerGas = toHex(fees.maxFeePerGas);
+      next.maxPriorityFeePerGas = toHex(fees.maxPriorityFeePerGas);
     }
+    return next;
   } catch (e) {
-    log?.error("prepareEvmTxParams failed:", e);
-    return params;
+    log?.error("fillNonceAndFees failed:", e);
+    return tx;
   }
-  return [next, ...params.slice(1)];
 }

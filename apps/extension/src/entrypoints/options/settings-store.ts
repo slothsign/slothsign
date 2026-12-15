@@ -1,6 +1,6 @@
 import browser from "webextension-polyfill";
 import { create } from "zustand";
-import { readRpcUrls, writeRpcUrls, type RpcUrls } from "@/webext/storage";
+import { parseRpcUrls, readRpcUrls, writeRpcUrls, type RpcUrls } from "@/webext/storage";
 
 interface SettingsState {
   open: boolean;
@@ -32,10 +32,5 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
 browser.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !changes.rpcUrls) return;
-  const value = changes.rpcUrls.newValue;
-  if (typeof value === "object" && value !== null) {
-    useSettingsStore.setState({ rpcUrls: value as RpcUrls });
-  } else {
-    useSettingsStore.setState({ rpcUrls: {} });
-  }
+  useSettingsStore.setState({ rpcUrls: parseRpcUrls(changes.rpcUrls.newValue) });
 });

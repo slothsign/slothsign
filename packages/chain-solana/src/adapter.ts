@@ -1,5 +1,10 @@
 import type { SignerRequest } from "@slothsign/core";
-import { base64ToBytes, bytesToBase64, type SolanaMessagePayload } from "./payload.ts";
+import {
+  base64ToBytes,
+  bytesToBase64,
+  SolanaMessagePayloadSchema,
+  type SolanaMessagePayload,
+} from "./payload.ts";
 
 export type SolanaMethod = "signTransaction" | "signOffchainMessage";
 
@@ -46,14 +51,7 @@ export function payloadToTransactionBytes(payload: string): Uint8Array {
 }
 
 export function payloadToMessage(payload: string): SolanaMessagePayload {
-  const parsed = JSON.parse(payload) as unknown;
-  if (
-    typeof parsed !== "object" ||
-    parsed === null ||
-    typeof (parsed as SolanaMessagePayload).message !== "string" ||
-    typeof (parsed as SolanaMessagePayload).publicKey !== "string"
-  ) {
-    throw new Error("Invalid Solana message payload");
-  }
-  return parsed as SolanaMessagePayload;
+  const result = SolanaMessagePayloadSchema.safeParse(JSON.parse(payload));
+  if (!result.success) throw new Error("Invalid Solana message payload");
+  return result.data;
 }

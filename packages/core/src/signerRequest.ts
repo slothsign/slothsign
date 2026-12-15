@@ -1,28 +1,24 @@
-import type { AccountRef } from "./account.ts";
-
-export type RequestType = "transaction" | "message" | "typedData";
+import { z } from "zod";
 
 /**
  * Unified cross-chain signing request envelope.
  * Chain adapters convert native requests to / from this shape.
  */
-export interface SignerRequest extends AccountRef {
-  version: 1;
-  chainId: string;
-  type: RequestType;
+export const SignerRequestSchema = z.object({
+  version: z.literal(1),
+  chain: z.enum(["ethereum", "solana"]),
+  /** EVM address or Solana public key (base58) */
+  address: z.string(),
+  chainId: z.string(),
+  type: z.enum(["transaction", "message", "typedData"]),
   /** chain-specific, opaque payload (base64 for binary, JSON string for structured) */
-  payload: string;
-}
+  payload: z.string(),
+});
+
+export type SignerRequest = z.infer<typeof SignerRequestSchema>;
+
+export type RequestType = SignerRequest["type"];
 
 export function isSignerRequest(value: unknown): value is SignerRequest {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value as Record<string, unknown>;
-  return (
-    v.version === 1 &&
-    (v.chain === "ethereum" || v.chain === "solana") &&
-    typeof v.chainId === "string" &&
-    typeof v.address === "string" &&
-    (v.type === "transaction" || v.type === "message" || v.type === "typedData") &&
-    typeof v.payload === "string"
-  );
+  return SignerRequestSchema.safeParse(value).success;
 }

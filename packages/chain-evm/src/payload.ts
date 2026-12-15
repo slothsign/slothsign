@@ -35,6 +35,9 @@ export const EvmTypedDataPayloadSchema = z.object({
 
 export type EvmTypedDataPayload = z.infer<typeof EvmTypedDataPayloadSchema>;
 
+/** Some dApps pass extra trailing params, which are ignored. */
+const StringPairSchema = z.tuple([z.string(), z.string()]).rest(z.unknown());
+
 export function methodToRequestType(method: EvmMethod): SignerRequest["type"] {
   switch (method) {
     case "eth_sendTransaction":
@@ -51,7 +54,18 @@ export function txToPayload(tx: EvmTransactionPayload): string {
 }
 
 export function payloadToTx(payload: string): EvmTransactionPayload {
-  return parsePayload(payload, EvmTransactionPayloadSchema, "Invalid EVM transaction payload");
+  return parseEvmTransaction(JSON.parse(payload));
+}
+
+/** Validate a transaction object as sent by a dApp. */
+export function parseEvmTransaction(tx: unknown): EvmTransactionPayload {
+  return parse(tx, EvmTransactionPayloadSchema, "Invalid EVM transaction");
+}
+
+/** Validate the two leading string params of a message signing method. */
+export function parseMessageParams(method: EvmMethod, params: unknown[]): [string, string] {
+  const [first, second] = parse(params, StringPairSchema, `Invalid ${method} params`);
+  return [first, second];
 }
 
 export function messageToPayload(message: string, address: string): string {
@@ -59,7 +73,7 @@ export function messageToPayload(message: string, address: string): string {
 }
 
 export function payloadToMessage(payload: string): EvmMessagePayload {
-  return parsePayload(payload, EvmMessagePayloadSchema, "Invalid EVM message payload");
+  return parse(JSON.parse(payload), EvmMessagePayloadSchema, "Invalid EVM message payload");
 }
 
 export function typedDataToPayload(address: string, typedData: Record<string, unknown>): string {
@@ -67,12 +81,11 @@ export function typedDataToPayload(address: string, typedData: Record<string, un
 }
 
 export function payloadToTypedData(payload: string): EvmTypedDataPayload {
-  return parsePayload(payload, EvmTypedDataPayloadSchema, "Invalid EVM typed data payload");
+  return parse(JSON.parse(payload), EvmTypedDataPayloadSchema, "Invalid EVM typed data payload");
 }
 
-function parsePayload<T>(payload: string, schema: z.ZodType<T>, errorMessage: string): T {
-  const parsed = JSON.parse(payload) as unknown;
-  const result = schema.safeParse(parsed);
+function parse<T>(value: unknown, schema: z.ZodType<T>, errorMessage: string): T {
+  const result = schema.safeParse(value);
   if (!result.success) {
     throw new Error(errorMessage);
   }

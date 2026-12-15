@@ -1,12 +1,13 @@
+import * as z from "zod/mini";
 import slothSvg from "@/assets/sloth.svg?raw";
 
 // This code runs in the page's MAIN world and must be fully self-contained
 // (crxjs builds it as a single IIFE: no code splitting, no dynamic import).
-// We deliberately do NOT import the shared window/message schemas from
-// @/lib here: they pull in zod (large) and, via config.ts, webextension-polyfill,
-// which throws "This script should only be loaded in a browser extension."
-// because chrome.runtime is unavailable in the MAIN world. So we inline the
-// tiny window-channel helpers with duck-type guards instead of zod.
+// Every page loads it, so it uses the small zod/mini build rather than the
+// schemas from @/lib, which pull in all of zod.
+
+// Compiling schemas needs eval, which pages with a strict CSP would report.
+z.config({ jitless: true });
 
 export const WINDOW_CHANNEL = "slothsign";
 
@@ -29,43 +30,38 @@ export interface WindowRequest {
   params?: unknown[];
 }
 
-export interface WindowResponse {
-  channel: string;
-  id: string;
-  ok: boolean;
-  result?: unknown;
-  error?: { code?: number; message?: string; data?: unknown };
-}
+const WindowResponseSchema = z.object({
+  channel: z.literal(WINDOW_CHANNEL),
+  id: z.string(),
+  ok: z.boolean(),
+  result: z.optional(z.unknown()),
+  error: z.optional(
+    z.object({
+      code: z.optional(z.number()),
+      message: z.optional(z.string()),
+      data: z.optional(z.unknown()),
+    }),
+  ),
+});
 
-export type NotificationType = "chainChanged" | "accountsChanged" | "disconnected";
+export type WindowResponse = z.infer<typeof WindowResponseSchema>;
 
-export interface WindowNotification {
-  channel: string;
-  type: NotificationType;
-  chain?: string;
-  chainId?: string;
-  accounts?: string[];
-}
+const WindowNotificationSchema = z.object({
+  channel: z.literal(WINDOW_CHANNEL),
+  type: z.enum(["chainChanged", "accountsChanged", "disconnected"]),
+  chain: z.optional(z.string()),
+  chainId: z.optional(z.string()),
+  accounts: z.optional(z.array(z.string())),
+});
+
+export type WindowNotification = z.infer<typeof WindowNotificationSchema>;
 
 export function isWindowResponse(data: unknown): data is WindowResponse {
-  if (typeof data !== "object" || data === null) return false;
-  const value = data as Record<string, unknown>;
-  return (
-    value.channel === WINDOW_CHANNEL &&
-    typeof value.id === "string" &&
-    typeof value.ok === "boolean"
-  );
+  return WindowResponseSchema.safeParse(data).success;
 }
 
 export function isWindowNotification(data: unknown): data is WindowNotification {
-  if (typeof data !== "object" || data === null) return false;
-  const value = data as Record<string, unknown>;
-  return (
-    value.channel === WINDOW_CHANNEL &&
-    (value.type === "chainChanged" ||
-      value.type === "accountsChanged" ||
-      value.type === "disconnected")
-  );
+  return WindowNotificationSchema.safeParse(data).success;
 }
 
 export function postToBridge(request: WindowRequest): void {

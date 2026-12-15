@@ -8,10 +8,25 @@ import {
   type SolanaBroadcastOptions,
 } from "@slothsign/chain-solana";
 import type { SignerRequest } from "@slothsign/core";
+import { z } from "zod";
 import type { SignPendingRequest } from "../../../lib/requests.ts";
 import { signedSolanaMessage, signedSolanaTransaction } from "../../../lib/solana-result.ts";
 import { readRpcUrls, SOLANA_RPC_KEY } from "../../../webext/storage.ts";
 import { registerMethod } from "./registry.ts";
+
+const CommitmentSchema = z.enum(["processed", "confirmed", "finalized"]).optional();
+
+/** Send options are only hints from the dApp, so invalid ones are ignored. */
+const SendInputSchema = z.object({
+  options: z
+    .object({
+      commitment: CommitmentSchema.catch(undefined),
+      preflightCommitment: CommitmentSchema.catch(undefined),
+      skipPreflight: z.boolean().optional().catch(undefined),
+      maxRetries: z.int().optional().catch(undefined),
+    })
+    .catch({}),
+});
 
 registerMethod("solana", "signTransaction", {
   toSignerRequest: transactionRequest,
@@ -76,16 +91,7 @@ async function sendSolanaTransaction(
   return bytesToBase64(extractSignature(signed));
 }
 
-function readSolanaSendOptions(params: unknown[]): SolanaBroadcastOptions | undefined {
-  const input = params[1] as { options?: Record<string, unknown> } | undefined;
-  const options = input?.options;
-  if (typeof options !== "object" || options === null) return undefined;
-  const commitment = options.commitment ?? options.preflightCommitment;
-  return {
-    ...(typeof commitment === "string"
-      ? { commitment: commitment as SolanaBroadcastOptions["commitment"] }
-      : {}),
-    ...(typeof options.skipPreflight === "boolean" ? { skipPreflight: options.skipPreflight } : {}),
-    ...(typeof options.maxRetries === "number" ? { maxRetries: options.maxRetries } : {}),
-  };
+function readSolanaSendOptions(params: unknown[]): SolanaBroadcastOptions {
+  const { commitment, preflightCommitment, ...options } = SendInputSchema.parse(params[1]).options;
+  return { ...options, commitment: commitment ?? preflightCommitment };
 }

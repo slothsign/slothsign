@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * Solana payload codec: binary payloads are base64-encoded strings inside the
  * SignerRequest envelope (transport-safe across QR / clipboard).
@@ -15,7 +17,9 @@ export function base64ToBytes(value: string): Uint8Array {
   return bytes;
 }
 
-export interface SolanaMessagePayload {
-  message: string;
-  publicKey: string;
-}
+export const SolanaMessagePayloadSchema = z.object({
+  message: z.string(),
+  publicKey: z.string(),
+});
+
+export type SolanaMessagePayload = z.infer<typeof SolanaMessagePayloadSchema>;

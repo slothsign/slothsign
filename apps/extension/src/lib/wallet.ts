@@ -39,7 +39,11 @@ export const WalletConfigSchema = z.object({
   id: z.string().optional(),
   chain: z.enum(["ethereum", "solana"]),
   address: z.string(),
-  signer: z.enum(["watch-only", "keystone-qr", "trezor", "address-qr"]),
+  signer: z.union([
+    z.enum(["watch-only", "keystone-qr", "trezor", "address-qr"]),
+    // Wallets saved by older versions.
+    z.literal("offline").transform(() => "keystone-qr" as const),
+  ]),
   label: z.string().default(""),
   createdAt: z.number().default(() => Date.now()),
   path: z.string().trim().optional(),
@@ -51,22 +55,10 @@ export function ensureWalletId(wallet: z.infer<typeof WalletConfigSchema>): Wall
   return { ...wallet, id: wallet.id ?? nanoid(), path: wallet.path || defaultPath(wallet.chain) };
 }
 
-/** Migrate persisted wallets to current schema shapes (e.g. legacy "offline" signer). */
-function migrateStoredWallet(input: unknown): unknown {
-  if (
-    typeof input === "object" &&
-    input !== null &&
-    (input as { signer?: unknown }).signer === "offline"
-  ) {
-    return { ...(input as Record<string, unknown>), signer: "keystone-qr" };
-  }
-  return input;
-}
-
 export function parseStoredWallets(value: unknown): WalletConfig[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry) => {
-    const result = WalletConfigSchema.safeParse(migrateStoredWallet(entry));
+    const result = WalletConfigSchema.safeParse(entry);
     return result.success ? [ensureWalletId(result.data)] : [];
   });
 }
@@ -268,7 +260,7 @@ export function walletForAddress(
 }
 
 export function normalizeWallet(input: unknown): WalletConfig {
-  return ensureWalletId(WalletConfigSchema.parse(migrateStoredWallet(input)));
+  return ensureWalletId(WalletConfigSchema.parse(input));
 }
 
 /**

@@ -73,13 +73,13 @@ export function validateRpcUrl(url: string): string | null {
   return null;
 }
 
+const StoredIdSchema = z.object({ id: z.string() });
+
 export async function readStoredWallets(): Promise<WalletConfig[]> {
   const { wallets } = await browser.storage.local.get("wallets");
   const raw = Array.isArray(wallets) ? wallets : [];
   const parsed = parseStoredWallets(raw);
-  const needsBackfill = raw.some(
-    (w) => typeof w === "object" && w !== null && typeof (w as { id?: unknown }).id !== "string",
-  );
+  const needsBackfill = raw.some((w) => !StoredIdSchema.safeParse(w).success);
   const needsValidation = parsed.some(
     (w) => w.validated === undefined && validateWallet(w) !== null,
   );

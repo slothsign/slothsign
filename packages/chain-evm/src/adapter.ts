@@ -1,8 +1,10 @@
 import type { SignerRequest } from "@slothsign/core";
-import type { EvmMethod, EvmTransactionPayload } from "./payload.ts";
+import type { EvmMethod } from "./payload.ts";
 import {
   messageToPayload,
   methodToRequestType,
+  parseEvmTransaction,
+  parseMessageParams,
   txToPayload,
   typedDataToPayload,
 } from "./payload.ts";
@@ -25,37 +27,21 @@ export function evmRequestToSignerRequest(
 
   switch (method) {
     case "eth_sendTransaction": {
-      const tx = params[0];
-      if (typeof tx !== "object" || tx === null)
-        throw new Error("Invalid eth_sendTransaction params");
-      const record = tx as EvmTransactionPayload;
-      if (typeof record.from !== "string") throw new Error("eth_sendTransaction missing from");
-      address = record.from;
-      payload = txToPayload(record);
+      const tx = parseEvmTransaction(params[0]);
+      address = tx.from;
+      payload = txToPayload(tx);
       break;
     }
     case "personal_sign": {
-      const [data, addr] = params;
-      if (typeof data !== "string" || typeof addr !== "string") {
-        throw new Error("Invalid personal_sign params");
-      }
-      address = addr;
-      payload = messageToPayload(data, addr);
+      const [message, signer] = parseMessageParams(method, params);
+      address = signer;
+      payload = messageToPayload(message, signer);
       break;
     }
     case "eth_signTypedData_v4": {
-      const [addr, typedDataJson] = params;
-      if (typeof addr !== "string" || typeof typedDataJson !== "string") {
-        throw new Error("Invalid eth_signTypedData_v4 params");
-      }
-      let typedData: Record<string, unknown>;
-      try {
-        typedData = JSON.parse(typedDataJson);
-      } catch {
-        throw new Error("Invalid eth_signTypedData_v4 JSON");
-      }
-      address = addr;
-      payload = typedDataToPayload(addr, typedData);
+      const [signer, typedData] = parseMessageParams(method, params);
+      address = signer;
+      payload = typedDataToPayload(signer, JSON.parse(typedData));
       break;
     }
   }
