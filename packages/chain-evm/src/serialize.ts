@@ -1,5 +1,5 @@
 import type { Hex, TransactionSerializable } from "viem";
-import { serializeTransaction } from "viem";
+import { parseSignature, serializeTransaction } from "viem";
 import type { EvmTransactionPayload } from "./payload.ts";
 
 export function evmSerializable(
@@ -33,6 +33,26 @@ export function evmSerializable(
 
 export function serializeEvmTransaction(tx: EvmTransactionPayload, chainId: string): string {
   return serializeTransaction(evmSerializable(tx, chainId)).slice(2);
+}
+
+/**
+ * Combine a transaction with its detached 65-byte signature into the raw
+ * signed transaction. The recovery byte may be a bare y-parity (0/1) or 27/28:
+ * viem needs `v` to serialize legacy transactions but leaves it out when
+ * parsing a bare y-parity, so it is always filled in here.
+ */
+export function serializeSignedEvmTransaction(
+  tx: EvmTransactionPayload,
+  chainId: string,
+  signature: Hex,
+): Hex {
+  const { r, s, yParity } = parseSignature(signature);
+  return serializeTransaction(evmSerializable(tx, chainId), {
+    r,
+    s,
+    yParity,
+    v: yParity === 0 ? 27n : 28n,
+  });
 }
 
 export function isTypedTransaction(tx: EvmTransactionPayload): boolean {

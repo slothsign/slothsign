@@ -202,8 +202,6 @@ function evmSignData(signerRequest: SignerRequest) {
   }
 }
 
-export { evmSerializable } from "@slothsign/chain-evm";
-
 function messageToSignData(message: string): string {
   const hex = message.startsWith("0x") ? message.slice(2) : message;
   if (/^[0-9a-fA-F]+$/.test(hex) && hex.length % 2 === 0) return hex.toLowerCase();

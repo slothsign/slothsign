@@ -3,6 +3,7 @@ import { payloadToMessage, payloadToTx, payloadToTypedData } from "@slothsign/ch
 import { base64ToBytes, bytesToBase64 } from "@slothsign/chain-solana";
 import { bytesToHex, hexToBytes } from "viem";
 import { defaultPath } from "../../lib/derivation.ts";
+import { log } from "../../lib/log.ts";
 import type { SignPendingRequest } from "../../lib/requests.ts";
 import type { WalletConfig } from "../../lib/types.ts";
 
@@ -193,6 +194,8 @@ export async function signEvmWithTrezor(
         }),
         "transaction signing",
       );
+      // Logged before normalization, which would hide what the device returned.
+      log?.debug("Trezor transaction signature:", { v: res.v, r: res.r, s: res.s });
       const v = BigInt(res.v);
       let yParity: number;
       // Typed (EIP-1559) transactions return the y-parity itself.

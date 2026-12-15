@@ -1,6 +1,10 @@
 import browser from "webextension-polyfill";
 import { decodeResult } from "@slothsign/core";
-import { payloadToTx, recoverEvmTransactionSigner } from "@slothsign/chain-evm";
+import {
+  payloadToTx,
+  recoverEvmTransactionSigner,
+  serializeSignedEvmTransaction,
+} from "@slothsign/chain-evm";
 import {
   base64ToBytes,
   broadcastTransaction,
@@ -9,21 +13,12 @@ import {
   payloadToTransactionBytes,
   type SolanaBroadcastOptions,
 } from "@slothsign/chain-solana";
-import {
-  createPublicClient,
-  createWalletClient,
-  http,
-  parseSignature,
-  serializeTransaction,
-  toHex,
-  type Hex,
-} from "viem";
+import { createPublicClient, createWalletClient, http, toHex, type Hex } from "viem";
 import {
   JsonRpcResponseSchema,
   RuntimeMessageSchema,
   type ActiveWallets,
 } from "../../lib/messages.ts";
-import { evmSerializable } from "../../lib/keystone.ts";
 import { signedSolanaTransaction } from "../../lib/solana-result.ts";
 import { evmGasStateFor } from "../../lib/evm-gas.ts";
 import { readableError } from "../../lib/errors.ts";
@@ -121,16 +116,31 @@ async function assertEvmTransactionSignature(
     return;
   }
   if (typeof result !== "string" || !result.startsWith("0x")) {
+    log?.error("transaction signature is not a hex string:", { signer: request.signer, result });
     throw new Error("SlothSign: invalid transaction signature");
   }
   const { chainId, payload } = request.signerRequest;
   let signer: string;
   try {
     signer = await recoverEvmTransactionSigner(payloadToTx(payload), chainId, result as Hex);
-  } catch {
+  } catch (error) {
+    log?.error("transaction signature recovery failed:", error, {
+      signer: request.signer,
+      signature: result,
+      chainId,
+      payload,
+    });
     throw new Error("SlothSign: invalid transaction signature");
   }
   if (signer.toLowerCase() !== request.address.toLowerCase()) {
+    log?.error("transaction signature address mismatch:", {
+      signer: request.signer,
+      signature: result,
+      recovered: signer,
+      expected: request.address,
+      chainId,
+      payload,
+    });
     throw new Error(
       "This signature does not match the current transaction. Sign the request shown here again.",
     );
@@ -202,8 +212,7 @@ async function finalizeSignature(request: SignPendingRequest, result: unknown): 
   }
 
   const tx = payloadToTx(payload);
-  const signature = parseSignature(result as Hex);
-  const raw = serializeTransaction(evmSerializable(tx, chainId), signature);
+  const raw = serializeSignedEvmTransaction(tx, chainId, result as Hex);
 
   const client = createWalletClient({ chain, transport: http(url) });
   return client.sendRawTransaction({ serializedTransaction: raw });

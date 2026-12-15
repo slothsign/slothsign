@@ -1,12 +1,15 @@
+import { secp256k1 } from "@noble/curves/secp256k1.js";
 import {
   formatUnits,
+  hexToBytes,
+  keccak256,
   maxUint256,
   parseSignature,
   parseUnits,
-  recoverTransactionAddress,
   serializeTransaction,
   type Hex,
 } from "viem";
+import { publicKeyToAddress } from "viem/accounts";
 import type { EvmTransactionPayload } from "./payload.ts";
 import { evmSerializable } from "./serialize.ts";
 
@@ -121,15 +124,20 @@ export function parseAllowanceInput(input: string, decimals?: number): bigint {
  * The address that produced `signature` over the transaction described by
  * `tx`. Used to catch a signature made for a different version of a request
  * (for instance, before its allowance was edited).
+ *
+ * Does not use viem's recover functions: they load their crypto through a
+ * dynamic `import()`, which browsers forbid in extension service workers.
  */
 export async function recoverEvmTransactionSigner(
   tx: EvmTransactionPayload,
   chainId: string,
   signature: Hex,
 ): Promise<string> {
-  const serializedTransaction = serializeTransaction(
-    evmSerializable(tx, chainId),
-    parseSignature(signature),
-  );
-  return recoverTransactionAddress({ serializedTransaction });
+  const { r, s, yParity } = parseSignature(signature);
+  const recoverable = new secp256k1.Signature(BigInt(r), BigInt(s), yParity);
+  // EIP-2: nodes reject transaction signatures with a high `s`.
+  if (recoverable.hasHighS()) throw new Error("Signature has a high s value");
+  const hash = keccak256(serializeTransaction(evmSerializable(tx, chainId)));
+  const publicKey = recoverable.recoverPublicKey(hexToBytes(hash));
+  return publicKeyToAddress(`0x${publicKey.toHex(false)}`);
 }

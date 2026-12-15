@@ -11,6 +11,7 @@ import {
   withAllowanceAmount,
 } from "./allowance.ts";
 import { renderEvmRequest } from "./render.ts";
+import { serializeSignedEvmTransaction } from "./serialize.ts";
 import { signEvmSignature, type PrivateKey } from "./signer.ts";
 
 const SPENDER = "0x000000000022d473030f116ddee9f6b43ac78ba3";
@@ -160,6 +161,36 @@ describe("recoverEvmTransactionSigner", () => {
     const signature = await signEvmSignature(privateKey, tx, "1");
     const signer = await recoverEvmTransactionSigner(tx, "1", signature);
     expect(signer.toLowerCase()).toBe(ADDRESS.toLowerCase());
+  });
+
+  // Trezor signatures end in a bare y-parity byte instead of 27/28.
+  test.each(["legacy", "eip1559"])("accepts a bare y-parity on %s transactions", async (type) => {
+    const { maxFeePerGas, maxPriorityFeePerGas, ...rest } = tx;
+    const fees =
+      type === "legacy" ? { gasPrice: "0x3b9aca00" } : { maxFeePerGas, maxPriorityFeePerGas };
+    const parities = new Set<string>();
+    for (let nonce = 1; nonce <= 16; nonce++) {
+      const candidate = { ...rest, ...fees, nonce: `0x${nonce.toString(16)}` };
+      const signature = await signEvmSignature(privateKey, candidate, "0x2105");
+      const parity = signature.endsWith("1b") ? "00" : "01";
+      parities.add(parity);
+      const bare = `${signature.slice(0, -2)}${parity}` as `0x${string}`;
+      const signer = await recoverEvmTransactionSigner(candidate, "0x2105", bare);
+      expect(signer.toLowerCase()).toBe(ADDRESS.toLowerCase());
+      expect(serializeSignedEvmTransaction(candidate, "0x2105", bare)).toBe(
+        serializeSignedEvmTransaction(candidate, "0x2105", signature),
+      );
+    }
+    expect(parities.size).toBe(2);
+  });
+
+  test("rejects a high s value", async () => {
+    const signature = await signEvmSignature(privateKey, tx, "1");
+    const order = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+    const highS = (order - BigInt(`0x${signature.slice(66, 130)}`)).toString(16).padStart(64, "0");
+    const flipped = signature.endsWith("1b") ? "1c" : "1b";
+    const malleated = `${signature.slice(0, 66)}${highS}${flipped}` as `0x${string}`;
+    expect(recoverEvmTransactionSigner(tx, "1", malleated)).rejects.toThrow("high s");
   });
 
   test("a signature over the unedited transaction does not match the edited one", async () => {
