@@ -1,6 +1,10 @@
 import TrezorConnect from "@trezor/connect-webextension";
 import { payloadToMessage, payloadToTx, payloadToTypedData } from "@slothsign/chain-evm";
-import { base64ToBytes, bytesToBase64 } from "@slothsign/chain-solana";
+import {
+  base64ToBytes,
+  bytesToBase64,
+  payloadToMessage as solanaPayloadToMessage,
+} from "@slothsign/chain-solana";
 import { bytesToHex, hexToBytes } from "viem";
 import { defaultPath } from "../../lib/derivation.ts";
 import { log } from "../../lib/log.ts";
@@ -114,10 +118,9 @@ async function getTrezorSolanaAddressSilent(path: string): Promise<string> {
 }
 
 /**
- * Sign a Solana transaction request with the connected Trezor. Returns the
- * base64-encoded detached signature, which the background's
- * `finalizeSignature` injects into the original transaction.
- * Solana message signing is not supported by Trezor firmware.
+ * Sign a Solana request with the connected Trezor. Returns the base64-encoded
+ * detached signature, which the method's handler combines with the original
+ * transaction or message.
  */
 export async function signSolanaWithTrezor(
   request: SignPendingRequest,
@@ -128,11 +131,13 @@ export async function signSolanaWithTrezor(
   }
   const signerRequest = request.signerRequest;
   if (!signerRequest) throw new Error("Missing signer request");
-  if (signerRequest.type !== "transaction") {
-    throw new Error("Trezor does not support Solana message signing");
-  }
-  await ensureTrezorConnect();
   const path = wallet?.path || defaultPath("solana");
+  if (signerRequest.type === "message") {
+    const { message } = solanaPayloadToMessage(signerRequest.payload);
+    return signSolanaMessageWithTrezor(base64ToBytes(message), request.address, path);
+  }
+  if (signerRequest.type !== "transaction") throw new Error("Unsupported Solana request");
+  await ensureTrezorConnect();
   assertDeviceAddress(await getTrezorSolanaAddressSilent(path), request.address);
   const serializedTx = bytesToHex(base64ToBytes(signerRequest.payload)).slice(2);
   const res = unwrap<{ signature: unknown }>(
@@ -146,10 +151,28 @@ export async function signSolanaWithTrezor(
 }
 
 /**
+ * Takes the bare text: the device (firmware 2.12.4 or later) adds the off-chain
+ * message envelope itself.
+ */
+async function signSolanaMessageWithTrezor(
+  message: Uint8Array,
+  address: string,
+  path: string,
+): Promise<string> {
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(message);
+  await ensureTrezorConnect();
+  assertDeviceAddress(await getTrezorSolanaAddressSilent(path), address);
+  const res = unwrap<{ signature: string }>(
+    await TrezorConnect.solanaSignMessage({ path, message: text, signers: [address] }),
+    "message signing",
+  );
+  return bytesToBase64(hexToBytes(`0x${res.signature}` as `0x${string}`));
+}
+
+/**
  * Sign an EVM request with the connected Trezor. Returns a 0x-prefixed 65-byte
  * signature hex. Legacy transactions carry an EIP-155 `v` (typed ones a bare
- * y-parity), which the background's
- * `finalizeSignature` cannot parse, so `v` is normalized to a y-parity byte
+ * y-parity), which the method's handler cannot parse, so `v` is normalized to a y-parity byte
  * (chain id is re-applied when the transaction is serialized).
  */
 export async function signEvmWithTrezor(

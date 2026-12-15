@@ -12,12 +12,13 @@ import {
   signTransaction,
   signTransactionDetached,
   signTransactionWithDetachedSignature,
-  signMessage,
-  signMessageFromPayload,
+  signOffchainMessage,
+  signOffchainMessageFromPayload,
   keypairFromMnemonic,
   keypairFromSecret,
 } from "./signer.ts";
 import { extractSignature } from "./broadcast.ts";
+import { offchainMessageBytes } from "./offchain-message.ts";
 import { bytesToBase64, base64ToBytes } from "./payload.ts";
 
 const MNEMONIC = "repair item secret false deliver skin salmon guard inspire pill lesson adult";
@@ -195,23 +196,33 @@ describe("version 1 transactions", () => {
   });
 });
 
-describe("signMessage", () => {
-  test("returns a valid ed25519 detached signature", async () => {
+describe("signOffchainMessage", () => {
+  test("signs the message only in its off-chain envelope", async () => {
     const kp = keypairFromMnemonic(MNEMONIC);
     const message = new TextEncoder().encode("hello world");
-    const sig = await signMessage(kp, message);
+    const sig = await signOffchainMessage(kp, message);
     expect(sig.length).toBe(64);
-    expect(ed25519.verify(sig, message, kp.publicKey.toBytes())).toBe(true);
+    const enveloped = offchainMessageBytes(message, ADDRESS);
+    expect(ed25519.verify(sig, enveloped, kp.publicKey.toBytes())).toBe(true);
+    expect(ed25519.verify(sig, message, kp.publicKey.toBytes())).toBe(false);
+  });
+
+  test("a transaction passed as a message is not authorized", async () => {
+    const kp = keypairFromMnemonic(MNEMONIC);
+    const transaction = Transaction.from(await legacyTx()).serializeMessage();
+    const sig = await signOffchainMessage(kp, transaction);
+    expect(ed25519.verify(sig, transaction, kp.publicKey.toBytes())).toBe(false);
   });
 });
 
-describe("signMessageFromPayload", () => {
+describe("signOffchainMessageFromPayload", () => {
   test("signs the base64-encoded message in the payload", async () => {
     const kp = keypairFromMnemonic(MNEMONIC);
     const message = new TextEncoder().encode("0xdeadbeef");
     const payload = JSON.stringify({ message: bytesToBase64(message), publicKey: ADDRESS });
-    const sig = await signMessageFromPayload(kp, payload);
-    expect(ed25519.verify(sig, message, kp.publicKey.toBytes())).toBe(true);
+    const sig = await signOffchainMessageFromPayload(kp, payload);
+    const enveloped = offchainMessageBytes(message, ADDRESS);
+    expect(ed25519.verify(sig, enveloped, kp.publicKey.toBytes())).toBe(true);
     expect(base64ToBytes).toBeDefined();
   });
 });

@@ -1,7 +1,7 @@
 import type { SignerRequest } from "@slothsign/core";
 import { base64ToBytes, bytesToBase64, type SolanaMessagePayload } from "./payload.ts";
 
-export type SolanaMethod = "signTransaction" | "signMessage";
+export type SolanaMethod = "signTransaction" | "signOffchainMessage";
 
 /**
  * Build a SignerRequest from a wallet-standard Solana signing input.
@@ -23,8 +23,8 @@ export function solanaRequestToSignerRequest(
         payload: bytesToBase64(input.transaction),
       };
     }
-    case "signMessage": {
-      if (!input.message) throw new Error("signMessage missing message");
+    case "signOffchainMessage": {
+      if (!input.message) throw new Error("signOffchainMessage missing message");
       const payload: SolanaMessagePayload = {
         message: bytesToBase64(input.message),
         publicKey: input.publicKey,

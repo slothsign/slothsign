@@ -1,9 +1,9 @@
 import {
   SolanaSignAndSendTransaction,
-  SolanaSignMessage,
+  SolanaSignOffchainMessage,
   SolanaSignTransaction,
   type SolanaSignAndSendTransactionFeature,
-  type SolanaSignMessageFeature,
+  type SolanaSignOffchainMessageFeature,
   type SolanaSignTransactionFeature,
 } from "@solana/wallet-standard-features";
 import { PublicKey } from "@solana/web3.js";
@@ -18,6 +18,7 @@ import {
   type StandardEventsListeners,
 } from "@wallet-standard/features";
 import { registerWallet } from "@wallet-standard/wallet";
+import type { SolanaSignedMessage } from "@/lib/solana-result";
 import {
   ICON,
   base64ToBytes,
@@ -34,8 +35,8 @@ function buildSolanaAccounts(addresses: string[], signAndSend: boolean): WalletA
       publicKey: pubkey.toBytes(),
       chains: ["solana:mainnet"] as const,
       features: (signAndSend
-        ? [SolanaSignTransaction, SolanaSignMessage, SolanaSignAndSendTransaction]
-        : [SolanaSignTransaction, SolanaSignMessage]) as readonly `${string}:${string}`[],
+        ? [SolanaSignTransaction, SolanaSignOffchainMessage, SolanaSignAndSendTransaction]
+        : [SolanaSignTransaction, SolanaSignOffchainMessage]) as readonly `${string}:${string}`[],
       label: "SlothSign",
       icon: ICON as WalletIcon,
     };
@@ -114,16 +115,27 @@ function registerSolanaWallet(): void {
             return [{ signedTransaction: base64ToBytes(signed) }];
           },
         },
-        [SolanaSignMessage]: {
+        // Raw messages (solana:signMessage) are deliberately not supported:
+        // one could be a transaction in disguise. dApps can ask for an off-chain
+        // message, or fall back to a transaction as they do for hardware wallets.
+        [SolanaSignOffchainMessage]: {
           version: "1.0.0",
-          signMessage: async (...inputs) => {
+          supportedMessageVersions: [1],
+          signOffchainMessage: async (...inputs) => {
             const input = inputs[0]!;
-            const publicKey = input.account?.address ?? solanaWallet?.accounts[0]?.address;
-            const signature = await bridgeRequest<string>("sign", "solana", "signMessage", [
-              publicKey,
-              { message: bytesToBase64(input.message) },
-            ]);
-            return [{ signedMessage: input.message, signature: base64ToBytes(signature) }];
+            const publicKey = input.account.address;
+            const result = await bridgeRequest<SolanaSignedMessage>(
+              "sign",
+              "solana",
+              "signOffchainMessage",
+              [publicKey, { message: bytesToBase64(new TextEncoder().encode(input.message)) }],
+            );
+            return [
+              {
+                signedOffchainMessage: base64ToBytes(result.signedMessage),
+                signature: base64ToBytes(result.signature),
+              },
+            ];
           },
         },
         ...(solanaSignAndSend
@@ -152,7 +164,7 @@ function registerSolanaWallet(): void {
             }
           : {}),
       } satisfies SolanaSignTransactionFeature &
-        SolanaSignMessageFeature &
+        SolanaSignOffchainMessageFeature &
         Partial<SolanaSignAndSendTransactionFeature> &
         StandardConnectFeature &
         StandardDisconnectFeature &

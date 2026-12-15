@@ -7,6 +7,7 @@ import {
   REQUEST_TTL_MS,
   type EvmGasState,
   type PendingRequest,
+  type SignPendingRequest,
 } from "../../lib/requests.ts";
 import { walletForAddress } from "../../lib/wallet.ts";
 import { openRequestWindow } from "../../webext/popup.ts";
@@ -19,7 +20,6 @@ import {
   updateRequest,
 } from "../../webext/request-store.ts";
 import { markOriginConnected, readStoredWallets } from "../../webext/storage.ts";
-import { buildSignerRequest, resolveAddress } from "./signers.ts";
 import {
   clearSignerWindow,
   clearSignerWindowForRequest,
@@ -150,21 +150,21 @@ export interface CreatePendingInput {
   method: string;
   params: unknown[];
   originUrl: string | undefined;
-  chainId: string;
-  gas?: EvmGasState;
+  signerRequest: SignerRequest;
+  gas?: EvmGasState | undefined;
 }
 
 /**
  * Create a pending request and dispatch to the wallet's signer mode.
  * Returns the pending request or throws a user-facing error.
  */
-export async function createPendingRequest(input: CreatePendingInput): Promise<PendingRequest> {
+export async function createPendingRequest(input: CreatePendingInput): Promise<SignPendingRequest> {
   if (!isAllowedPage(input.originUrl)) {
     throw new Error("SlothSign: requests are only accepted from http(s) pages");
   }
   const origin = extractOrigin(input.originUrl);
-  const address = resolveAddress(input.chain, input.method, input.params);
-  if (!address) throw new Error(`SlothSign: could not resolve signing address for ${input.method}`);
+  const { signerRequest } = input;
+  const { address } = signerRequest;
 
   const wallets = await readStoredWallets();
   const wallet = walletForAddress(wallets, {
@@ -175,14 +175,8 @@ export async function createPendingRequest(input: CreatePendingInput): Promise<P
     throw new Error(`SlothSign: no wallet configured for ${address}`);
   }
 
-  const signerRequest: SignerRequest = buildSignerRequest(
-    input.chain,
-    input.method,
-    input.params,
-    input.chainId,
-  );
   const now = Date.now();
-  const request: PendingRequest = {
+  const request: SignPendingRequest = {
     id: newRequestId(),
     kind: "sign",
     chain: input.chain,

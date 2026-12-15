@@ -1,11 +1,18 @@
 import { useMemo, useState } from "react";
 import { Usb } from "lucide-react";
+import { base64ToBytes, payloadToMessage } from "@slothsign/chain-solana";
 import { Button } from "@/components/ui/button";
 import { cancelRequest, trezorSign } from "@/webext/actions";
 import { defaultPath } from "@/lib/derivation";
 import { evmGasInfo, gasBlockedReason } from "@/lib/evm-gas";
 import type { SignPendingRequest } from "@/lib/requests";
 import type { WalletConfig } from "@/lib/types";
+
+function solanaMessageText(request: SignPendingRequest): string | undefined {
+  if (request.chain !== "solana" || request.signerRequest?.type !== "message") return undefined;
+  const { message } = payloadToMessage(request.signerRequest.payload);
+  return new TextDecoder().decode(base64ToBytes(message));
+}
 
 export function TrezorView({
   request,
@@ -22,25 +29,8 @@ export function TrezorView({
     [request.signerRequest],
   );
 
-  // Trezor firmware cannot sign Solana off-chain messages.
-  const unsupported =
-    request.chain === "solana" && request.signerRequest?.type !== "transaction"
-      ? "Trezor cannot sign Solana messages. Ask the dApp for a transaction, or use a different signer."
-      : undefined;
+  const solanaMessage = useMemo(() => solanaMessageText(request), [request]);
   const gasBlocked = gasBlockedReason(evmGasInfo(request));
-
-  if (unsupported) {
-    return (
-      <div className="space-y-3">
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {unsupported}
-        </div>
-        <Button variant="outline" className="w-full" onClick={() => cancelRequest(request.id)}>
-          Cancel
-        </Button>
-      </div>
-    );
-  }
 
   async function sign() {
     if (pending) return;
@@ -58,6 +48,11 @@ export function TrezorView({
 
   return (
     <div className="space-y-3">
+      {solanaMessage !== undefined ? (
+        <p className="max-h-48 overflow-auto rounded-md border border-border p-2 text-sm break-words whitespace-pre-wrap">
+          {solanaMessage}
+        </p>
+      ) : null}
       <details className="rounded-md border border-border p-2">
         <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
           Raw data

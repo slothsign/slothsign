@@ -1,7 +1,20 @@
-import { signTransactionWithDetachedSignature } from "@slothsign/chain-solana";
+import {
+  base64ToBytes,
+  bytesToBase64,
+  offchainMessageBytes,
+  payloadToMessage,
+  signTransactionWithDetachedSignature,
+} from "@slothsign/chain-solana";
 import type { SignerMode } from "./types.ts";
 
 const DETACHED_SIGNATURE_BYTES = 64;
+
+/** A signed message, as returned to the provider. Both fields are base64-encoded. */
+export interface SolanaSignedMessage {
+  signature: string;
+  /** The exact bytes the signature covers: the message in its off-chain envelope. */
+  signedMessage: string;
+}
 
 /**
  * Turn a submitted Solana transaction result into the signed transaction.
@@ -21,4 +34,14 @@ export async function signedSolanaTransaction(
     signer === "trezor" ||
     (signer === "address-qr" && result.length === DETACHED_SIGNATURE_BYTES);
   return detached ? signTransactionWithDetachedSignature(serialized, result, address) : result;
+}
+
+/** Pair a message signature with the enveloped bytes it covers. */
+export function signedSolanaMessage(
+  payload: string,
+  signature: string,
+  address: string,
+): SolanaSignedMessage {
+  const message = base64ToBytes(payloadToMessage(payload).message);
+  return { signature, signedMessage: bytesToBase64(offchainMessageBytes(message, address)) };
 }

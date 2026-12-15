@@ -14,7 +14,7 @@ import {
   keypairFromMnemonic,
   keypairFromSecret,
   payloadToTransactionBytes,
-  signMessageFromPayload,
+  signOffchainMessageFromPayload,
   signTransaction,
   signTransactionDetached,
 } from "@slothsign/chain-solana";
@@ -88,7 +88,7 @@ export async function signRequest(
         return bytesToBase64(await sign(keypair, tx));
       }
       case "message": {
-        return bytesToBase64(await signMessageFromPayload(keypair, request.payload));
+        return bytesToBase64(await signOffchainMessageFromPayload(keypair, request.payload));
       }
       case "typedData":
         throw new Error("Solana does not support typedData signing");

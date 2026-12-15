@@ -100,7 +100,7 @@ describe("signRequest", () => {
 
   test("result is valid base64 for a Solana message", async () => {
     const keypair = keypairFromMnemonic(MNEMONIC, SOLANA_PATH);
-    const request = solanaRequestToSignerRequest("signMessage", {
+    const request = solanaRequestToSignerRequest("signOffchainMessage", {
       message: new TextEncoder().encode("Hello"),
       publicKey: keypair.publicKey.toBase58(),
     });

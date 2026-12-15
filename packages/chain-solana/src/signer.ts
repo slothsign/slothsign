@@ -1,6 +1,7 @@
 import { Transaction, VersionedTransaction, PublicKey } from "@solana/web3.js";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { deriveSolanaPrivateKey } from "@slothsign/keystore";
+import { offchainMessageBytes } from "./offchain-message.ts";
 import { base64ToBytes } from "./payload.ts";
 
 /**
@@ -143,14 +144,14 @@ export function signVersionedTransaction(
 }
 
 /**
- * Detached ed25519 signature over raw message bytes.
+ * Detached ed25519 signature over a message in its off-chain envelope.
  * Solana secret keys are 64 bytes (seed || public); ed25519 signs with the 32-byte seed.
  */
-export async function signMessage(
+export async function signOffchainMessage(
   keypair: SolanaKeypair,
   message: Uint8Array,
 ): Promise<Uint8Array> {
-  return signBytes(keypair, message);
+  return signBytes(keypair, offchainMessageBytes(message, keypair.publicKey.toBase58()));
 }
 
 /**
@@ -198,12 +199,12 @@ export async function signTransactionWithDetachedSignature(
   return serializeVerified(tx, signer);
 }
 
-export function signMessageFromPayload(
+export function signOffchainMessageFromPayload(
   keypair: SolanaKeypair,
   payload: string,
 ): Promise<Uint8Array> {
   const { message } = JSON.parse(payload) as { message: string };
-  return signMessage(keypair, base64ToBytes(message));
+  return signOffchainMessage(keypair, base64ToBytes(message));
 }
 
 /** Read a compact-u16 (little-endian, 7 bits per byte) at `offset`. */

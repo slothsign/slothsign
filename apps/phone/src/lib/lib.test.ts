@@ -278,7 +278,7 @@ describe("reviewRequest", () => {
   });
 
   test("shows a Solana text message", () => {
-    const request = solanaRequestToSignerRequest("signMessage", {
+    const request = solanaRequestToSignerRequest("signOffchainMessage", {
       message: new TextEncoder().encode("Sign in"),
       publicKey: "oeYf6KAJkLYhBuR8CiGc6L4D4Xtfepr85fuDgA9kq96",
     });
@@ -286,7 +286,7 @@ describe("reviewRequest", () => {
   });
 
   test("marks a binary Solana message as unknown", () => {
-    const request = solanaRequestToSignerRequest("signMessage", {
+    const request = solanaRequestToSignerRequest("signOffchainMessage", {
       message: new Uint8Array([0xff, 0xfe, 0x00]),
       publicKey: "oeYf6KAJkLYhBuR8CiGc6L4D4Xtfepr85fuDgA9kq96",
     });

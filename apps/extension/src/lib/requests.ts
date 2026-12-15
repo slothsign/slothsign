@@ -38,7 +38,7 @@ export interface SignPendingRequest extends PendingRequestBase {
   method: string;
   params: unknown[];
   signer: SignerMode;
-  signerRequest?: SignerRequest;
+  signerRequest: SignerRequest;
   /** sloth://req/… transport string (offline mode) */
   transport?: string;
   /** EVM gas-limit state (eth_sendTransaction only) */

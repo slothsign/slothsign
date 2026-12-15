@@ -21,6 +21,7 @@ import {
 import {
   base64ToBytes,
   bytesToBase64,
+  offchainMessageBytes,
   payloadToMessage as solanaPayloadToMessage,
   payloadToTransactionBytes,
 } from "@slothsign/chain-solana";
@@ -113,7 +114,7 @@ function solanaSignData(signerRequest: SignerRequest) {
     case "message": {
       const { message } = solanaPayloadToMessage(signerRequest.payload);
       return {
-        signData: base64ToBytes(message),
+        signData: offchainMessageBytes(base64ToBytes(message), signerRequest.address),
         signType: SignType.Message,
       };
     }
